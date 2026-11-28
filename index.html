@@ -50,6 +50,9 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; b
 .patrimonio-total .label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; opacity: 0.8; margin-bottom: 4px; }
 .patrimonio-total .valor { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .patrimonio-total .sub { font-size: 11px; opacity: 0.75; margin-top: 2px; }
+.btn-sair { width: 100%; margin-top: 10px; padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: transparent; color: var(--text2); font-size: 13px; font-weight: 600; font-family: inherit; cursor: pointer; }
+.btn-sair:hover { border-color: var(--danger); color: var(--danger); }
+.btn-sair:disabled { opacity: 0.6; cursor: default; }
 
 /* MAIN */
 .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
@@ -561,6 +564,7 @@ canvas { display: block; }
       <div class="valor" id="sb-total">R$ 0,00</div>
       <div class="sub" id="sb-variacao">—</div>
     </div>
+    <button class="btn-sair" onclick="sairPP()">⏻ Sair</button>
   </div>
 </aside>
 
@@ -590,6 +594,7 @@ canvas { display: block; }
     <div class="mnav-item" onclick="ir('compras_fazer');fecharMaisMenu()"><span class="mi">🛒</span><span>Compras</span></div>
     <div class="mnav-item" onclick="ir('historico');fecharMaisMenu()"><span class="mi">📅</span><span>Histórico</span></div>
     <div class="mnav-item" onclick="ir('config');fecharMaisMenu()"><span class="mi">⚙️</span><span>Config</span></div>
+    <div class="mnav-item" onclick="fecharMaisMenu();sairPP()"><span class="mi">🚪</span><span>Sair</span></div>
   </div>
 </div>
 
@@ -828,7 +833,7 @@ canvas { display: block; }
     </div>
     <div class="modal-footer">
       <button class="btn btn-ghost" onclick="fecharModal('modal-confirm')">Cancelar</button>
-      <button class="btn btn-danger" onclick="_confirmarAcaoOk()">Excluir</button>
+      <button class="btn btn-danger" id="modal-confirm-ok" onclick="_confirmarAcaoOk()">Excluir</button>
     </div>
   </div>
 </div>
@@ -1381,7 +1386,13 @@ function _gerarMsgPush() {
 
 // Envia os dados através do relay — o retry em caso de conflito de SHA
 // (dois aparelhos salvando ao mesmo tempo) acontece do lado do servidor.
+let _enviando = 0;          // envios em andamento
+let _envioFalhou = false;   // a última alteração pode não ter chegado ao servidor
+let _numEnvio = 0;
 async function _ghPush(db) {
+  const n = ++_numEnvio;
+  let chegou = false;
+  _enviando++;
   try {
     const tok = _sessaoPP().token;
     if (!tok) return;
@@ -1393,7 +1404,43 @@ async function _ghPush(db) {
     if (resp.status === 401) { _expirarSessaoPP(); return; }
     const j = await resp.json().catch(() => ({}));
     if (j && j._savedAt) db._savedAt = j._savedAt;
-  } catch(e) {}
+    chegou = resp.ok && !(j && j.ok === false);
+  } catch(e) {
+  } finally {
+    _enviando--;
+    if (n === _numEnvio) _envioFalhou = !chegou; // vale o envio mais novo
+  }
+}
+
+// Botão Sair: espera o que está sendo enviado, avisa se algo não chegou ao
+// servidor e só então esquece o login deste aparelho. Não mexe nos dados.
+// Usa confirmarAcao() porque confirm() falha no app instalado do iPhone.
+let _saindo = false;
+function sairPP() {
+  if (_saindo) return;
+  confirmarAcao('Sair do Patrimônio Pessoal? Para entrar de novo, vai precisar do usuário e da senha. O que não foi salvo em um formulário aberto será perdido.', _sairEsperando, 'Sair');
+}
+async function _sairEsperando() {
+  if (_saindo) return;
+  _saindo = true;
+  const botoes = document.querySelectorAll('.btn-sair');
+  botoes.forEach(b => { b.disabled = true; b.textContent = 'Saindo...'; });
+  if (_enviando) toast('Terminando de salvar...', 'success');
+  for (let i = 0; i < 50 && _enviando; i++) await new Promise(r => setTimeout(r, 200)); // até 10 s
+  if (!window.api && (_enviando || _envioFalhou)) {
+    _saindo = false;
+    botoes.forEach(b => { b.disabled = false; b.textContent = '⏻ Sair'; });
+    confirmarAcao('ATENÇÃO: a última alteração pode não ter sido salva no servidor. Se sair agora, ela pode ser perdida. Para ficar, toque em Cancelar, confira a internet e toque em 🔄. Sair mesmo assim?', _sairAgora, 'Sair mesmo assim');
+    return;
+  }
+  _sairAgora();
+}
+function _sairAgora() {
+  localStorage.removeItem('pp_sess');
+  if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+    navigator.serviceWorker.controller.postMessage({ type: 'SESSION_TOKEN', token: null });
+  }
+  window.location.reload();
 }
 
 // ── PROTEÇÃO ─────────────────────────────────────────────
@@ -1414,6 +1461,7 @@ function _usarDados(d) {
   LISTAS_DB.forEach(k => { if (!Array.isArray(DB[k])) DB[k] = []; });
   _ultimaCopia = JSON.stringify(DB);
   _dadosProntos = true;
+  _envioFalhou = false; // agora a tela mostra os dados recebidos
   telaSemDados(false);
 }
 // Pela tela só dá para apagar um item por vez: sumir a lista inteira é erro
@@ -3621,8 +3669,10 @@ function fecharModal(id) { document.getElementById(id).classList.remove('open');
 // window.confirm() não funciona de forma confiável no app instalado (PWA
 // standalone) no iOS — usa um modal próprio em vez do diálogo nativo.
 let _confirmarAcaoCb = null;
-function confirmarAcao(mensagem, cb) {
+const _textoConfirmar = document.getElementById('modal-confirm-ok').textContent;
+function confirmarAcao(mensagem, cb, botao) {
   _confirmarAcaoCb = cb;
+  document.getElementById('modal-confirm-ok').textContent = botao || _textoConfirmar;
   document.getElementById('modal-confirm-msg').textContent = mensagem;
   abrirModal('modal-confirm');
 }
