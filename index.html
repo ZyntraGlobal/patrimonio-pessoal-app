@@ -1371,6 +1371,7 @@ async function _ghGet() {
 }
 
 function _expirarSessaoPP() {
+  _guardarPendente(); // o que ainda não chegou ao servidor volta depois do novo login
   localStorage.removeItem('pp_sess');
   // A tela de login já foi removida do DOM no login — o jeito simples de
   // trazê-la de volta é recarregar (verificarLogin() mostra ela de novo,
@@ -1437,6 +1438,7 @@ async function _sairEsperando() {
 }
 function _sairAgora() {
   localStorage.removeItem('pp_sess');
+  try { sessionStorage.removeItem(CHAVE_PENDENTE); } catch(e) {}
   if (navigator.serviceWorker && navigator.serviceWorker.controller) {
     navigator.serviceWorker.controller.postMessage({ type: 'SESSION_TOKEN', token: null });
   }
@@ -1462,6 +1464,11 @@ function _usarDados(d) {
   _ultimaCopia = JSON.stringify(DB);
   _dadosProntos = true;
   _envioFalhou = false; // agora a tela mostra os dados recebidos
+  if (!window.api) {
+    _ancestral = _copia(DB);
+    _vistoEm = Math.max(_vistoEm, DB._savedAt);
+    _retomarPendente();
+  }
   telaSemDados(false);
 }
 // Pela tela só dá para apagar um item por vez: sumir a lista inteira é erro
@@ -1522,6 +1529,199 @@ async function abrirComDados() {
   } finally { _abrindo = false; }
 }
 
+// ── DOIS APARELHOS AO MESMO TEMPO (internet, iPhone e programas novos) ──
+// _ancestral é a versão de onde os dados da tela saíram. Antes de enviar, o app
+// busca a versão atual do servidor e junta as três: ancestral, tela e servidor.
+// Se os dois mudaram o MESMO campo do MESMO item, vale quem salvou por último.
+// Se um apagou e o outro alterou o mesmo item, o item fica.
+const CHAVE_PENDENTE = 'pp_pendente';
+let _ancestral = null;
+let _vistoEm = 0;      // versão mais nova já vista: resposta atrasada nunca volta no tempo
+let _pendente = false; // há alteração na tela que ainda não chegou ao servidor
+let _envioWeb = null;
+
+function _copia(x) { return JSON.parse(JSON.stringify(x)); }
+function _ehObj(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
+// Texto igual para conteúdo igual, mesmo com os campos em outra ordem
+function _texto(x) {
+  const v = JSON.stringify(x, (k, o) => _ehObj(o) ? Object.keys(o).sort().reduce((n, c) => { n[c] = o[c]; return n; }, {}) : o);
+  return v === undefined ? '' : v;
+}
+function _igual(a, b) { return a === b || _texto(a) === _texto(b); }
+function _completo(d) {
+  const n = Object.assign(_copia(DB_PADRAO), _copia(d));
+  LISTAS_DB.forEach(k => { if (!Array.isArray(n[k])) n[k] = []; });
+  return n;
+}
+function _mesmoConteudo(a, b) {
+  return _igual(Object.assign({}, a, { _savedAt: 0 }), Object.assign({}, b, { _savedAt: 0 }));
+}
+// Chave de cada item: id, mês (foto mensal) ou o próprio conteúdo. O número no
+// fim separa itens repetidos, para nenhum sumir.
+function _porChave(lista, nome) {
+  const vezes = new Map(), m = new Map();
+  (Array.isArray(lista) ? lista : []).forEach(x => {
+    const c = nome === 'snapshots' && _ehObj(x) ? 'mes:' + x.data
+      : _ehObj(x) && x.id != null ? 'id:' + x.id : 'txt:' + _texto(x);
+    const n = (vezes.get(c) || 0) + 1;
+    vezes.set(c, n);
+    m.set(c + '#' + n, x);
+  });
+  return m;
+}
+function _juntar(base, meu, dele, nome) {
+  if (_igual(meu, dele) || _igual(base, dele)) return meu;
+  if (_igual(base, meu)) return dele;
+  if (Array.isArray(meu) && Array.isArray(dele)) {
+    const b = _porChave(base, nome), m = _porChave(meu, nome), d = _porChave(dele, nome), out = [];
+    m.forEach((x, c) => {
+      // A foto do mês é um conjunto de números: nunca mistura os de um com os do outro
+      if (d.has(c)) out.push(nome === 'snapshots' ? (_igual(b.get(c), x) ? d.get(c) : x) : _juntar(b.get(c), x, d.get(c)));
+      else if (!b.has(c) || !_igual(b.get(c), x)) out.push(x);
+    });
+    d.forEach((x, c) => { if (!m.has(c) && (!b.has(c) || !_igual(b.get(c), x))) out.push(x); });
+    if (nome === 'snapshots' || nome === 'aportes') out.sort((x, y) => String(x.data).localeCompare(String(y.data)));
+    return out;
+  }
+  if (_ehObj(meu) && _ehObj(dele)) {
+    const b = _ehObj(base) ? base : {}, out = {};
+    new Set([...Object.keys(meu), ...Object.keys(dele)]).forEach(k => {
+      const v = _juntar(b[k], meu[k], dele[k], k);
+      if (v !== undefined) out[k] = v;
+    });
+    return out;
+  }
+  return meu;
+}
+function _juntarDados(base, meu, dele) {
+  const out = _copia(_juntar(base, meu, dele));
+  out._savedAt = dele._savedAt;
+  return out;
+}
+
+// Com um formulário aberto, ou taxas digitadas e não salvas, os dados da tela não
+// são trocados. O que for salvo é comparado com o servidor do mesmo jeito.
+function _editando() {
+  if (document.querySelector('.overlay.open')) return true;
+  const cfg = document.getElementById('page-config');
+  if (!cfg || !cfg.classList.contains('active')) return false;
+  return [['cfg-cdi', 'cdi'], ['cfg-selic', 'selic'], ['cfg-ipca', 'ipca'], ['cfg-ibov', 'ibovespa']].some(([id, k]) => {
+    const el = document.getElementById(id);
+    return el && el.value !== '' && Number(el.value) !== Number(DB.taxas[k]);
+  });
+}
+function _redesenhar() {
+  const pg = document.querySelector('.page.active')?.id?.replace('page-', '') || 'dashboard';
+  renderizarPagina(pg);
+  atualizarSidebar();
+  try { atualizarTicker(); iniciarInsights(); } catch(e) {}
+}
+// Traz para a tela o que está no servidor, sem perder o que foi mudado aqui.
+function _receber(remoto) {
+  if (!_dadosProntos) { _usarDados(remoto); return 'recebido'; }
+  if (_enviando || remoto._savedAt < _vistoEm || remoto._savedAt === _ancestral._savedAt) return 'igual';
+  if (_editando()) return 'editando';
+  const r = _completo(remoto);
+  DB = _juntarDados(_ancestral, DB, r);
+  _ancestral = r;
+  _vistoEm = r._savedAt;
+  _ultimaCopia = JSON.stringify(DB);
+  _redesenhar();
+  return 'recebido';
+}
+
+async function _postar(dados, base) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 20000);
+  try {
+    const resp = await fetch(PP_RELAY_URL + '/save-data', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + (_sessaoPP().token || '') },
+      body: JSON.stringify({ app: 'patrimonio', data: dados, base, resumo: { titulo: 'Patrimônio Pessoal — atualizado', corpo: _gerarMsgPush() } }),
+      signal: ctrl.signal
+    });
+    const j = await resp.json().catch(() => ({}));
+    if (resp.status === 401) { _expirarSessaoPP(); return {}; }
+    if (resp.status === 409 && j.conflito && _dadosValidos(j.data)) return { conflito: j.data };
+    return resp.ok && j.ok !== false && Number(j._savedAt) > 0 ? { salvoEm: j._savedAt } : {};
+  } catch(e) { return {}; } finally { clearTimeout(t); }
+}
+
+// Um envio por vez. O que mudar durante o envio vai na volta seguinte.
+function _enviarWeb() {
+  if (_envioWeb) return _envioWeb;
+  _enviando++;
+  _envioWeb = _enviarTudo().catch(() => false).then(ok => {
+    _enviando--;
+    _envioWeb = null;
+    if (!ok && !_envioFalhou) toast('Ainda não chegou ao servidor. Não feche o app: ele vai tentar de novo.', 'error');
+    _envioFalhou = !ok;
+    return ok;
+  });
+  return _envioWeb;
+}
+async function _enviarTudo() {
+  let remoto = null, atrasos = 0;
+  for (let volta = 0; volta < 12 && _pendente; volta++) {
+    if (!remoto) remoto = await _ghGet();
+    if (!_dadosValidos(remoto)) return false; // sem comparar com o servidor, não envia
+    if (remoto._savedAt < _vistoEm) { // resposta atrasada: espera e busca de novo
+      if (++atrasos > 4) return false;
+      remoto = null;
+      await new Promise(r => setTimeout(r, 1200));
+      continue;
+    }
+    const r = _completo(remoto);
+    const meu = _copia(DB); // a tela pode mudar enquanto o envio acontece
+    const tudo = r._savedAt === _ancestral._savedAt ? _copia(meu) : _juntarDados(_ancestral, meu, r);
+    _vistoEm = r._savedAt;
+    if (_mesmoConteudo(tudo, r)) tudo._savedAt = r._savedAt; // o servidor já tem tudo
+    else {
+      const res = await _postar(tudo, r._savedAt);
+      if (res.conflito) { remoto = res.conflito; continue; }
+      if (!res.salvoEm) return false;
+      tudo._savedAt = res.salvoEm;
+    }
+    _vistoEm = Math.max(_vistoEm, tudo._savedAt);
+    _pendente = !_mesmoConteudo(DB, meu); // mudou durante o envio?
+    if (_mesmoConteudo(tudo, meu)) {
+      _ancestral = tudo;
+      DB._savedAt = tudo._savedAt;
+    } else if (_editando()) {
+      _ancestral = meu; // mostra o que veio do outro aparelho quando fechar o formulário
+    } else {
+      DB = _juntarDados(meu, DB, tudo);
+      _ancestral = tudo;
+      _ultimaCopia = JSON.stringify(DB);
+      _redesenhar();
+    }
+    remoto = null;
+  }
+  return !_pendente;
+}
+
+// A sessão venceu antes do envio: guarda só nesta janela e junta depois do login.
+function _guardarPendente() {
+  const user = _sessaoPP().user;
+  if (window.api || !user || !_pendente || !_ancestral) return;
+  try {
+    sessionStorage.setItem(CHAVE_PENDENTE, JSON.stringify({ user, ancestral: _ancestral, dados: DB }));
+  } catch(e) {}
+}
+function _retomarPendente() {
+  let p = null;
+  try {
+    p = JSON.parse(sessionStorage.getItem(CHAVE_PENDENTE) || 'null');
+    sessionStorage.removeItem(CHAVE_PENDENTE);
+  } catch(e) {}
+  if (!p || p.user !== _sessaoPP().user || !_dadosValidos(p.ancestral) || !_dadosValidos(p.dados)) return;
+  DB = _juntarDados(p.ancestral, p.dados, DB);
+  _ultimaCopia = JSON.stringify(DB);
+  if (_mesmoConteudo(DB, _ancestral)) return;
+  _pendente = true;
+  _enviarWeb();
+}
+
 // Devolve false quando o salvamento é bloqueado. A conferência roda antes de gravar em qualquer lugar.
 function salvar() {
   if (!_podeSalvar()) return Promise.resolve(false);
@@ -1530,17 +1730,15 @@ function salvar() {
 }
 
 async function _gravar() {
-  DB._savedAt = Date.now();
   if (window.api) {
+    DB._savedAt = Date.now();
     // main.js cuida do push pro GitHub + notificação push (mais confiável que fetch do renderer)
     await window.api.salvar(DB);
-  } else if (_isWeb()) {
-    try {
-      await _ghPush(DB);
-    } catch(e) { localStorage.setItem('patrimonio-db', JSON.stringify(DB)); }
-  } else {
-    localStorage.setItem('patrimonio-db', JSON.stringify(DB));
+    return;
   }
+  // Na internet, quem marca a hora é o servidor
+  _pendente = true;
+  await _enviarWeb();
 }
 
 async function carregar() {
@@ -1599,7 +1797,23 @@ async function sincronizarAgora() {
     }
 
     if (!_dadosValidos(remote)) {
-      toast('❌ Não foi possível conectar ao GitHub', 'error');
+      toast('❌ Não foi possível conectar ao servidor', 'error');
+      return;
+    }
+
+    if (!window.api) {
+      const r = _receber(remote);
+      if (r === 'editando' && !_pendente) {
+        toast('Salve ou saia das Configurações antes de sincronizar', 'error');
+        return;
+      }
+      if (_pendente && !(await _enviarWeb())) {
+        toast('❌ Ainda não foi enviado. Confira a internet e tente de novo.', 'error');
+        return;
+      }
+      toast('☁️ Tudo sincronizado!', 'success');
+      btn.classList.add('synced');
+      setTimeout(() => btn.classList.remove('synced'), 2500);
       return;
     }
 
@@ -1631,6 +1845,16 @@ async function sincronizarAgora() {
 let _pollingTimer = null;
 let _visibilityListening = false;
 async function _verificarSync() {
+  if (!window.api) {
+    // Não consulta com formulário aberto: se a sessão vencer, o que foi digitado não se perde
+    if (_enviando || (_dadosProntos && _editando())) return;
+    if (_pendente) { await _enviarWeb(); return; }
+    const remoto = await _ghGet();
+    if (!_dadosValidos(remoto)) return;
+    const jaAberto = _dadosProntos;
+    if (_receber(remoto) === 'recebido' && jaAberto) toast('🔄 Dados atualizados do outro aparelho', 'success');
+    return;
+  }
   try {
     const primeira = !_servidorConferido;
     const remote = await _ghGet();
@@ -3841,6 +4065,9 @@ async function tentarLogin() {
       setTimeout(() => screen.remove(), 400);
       if (!window.api) {
         await abrirComDados();
+        // Antes, só ligava quando o app abria já com login: depois de digitar a senha,
+        // este aparelho não recebia o que o outro salvava.
+        iniciarPolling();
         await pedirPermissaoNotificacao();
         setTimeout(verificarNotificacoesContas, 2000);
       } else {
