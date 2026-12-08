@@ -1,5 +1,5 @@
 // Incrementar versão aqui para forçar atualização no iPhone
-const CACHE = 'pp-v14';
+const CACHE = 'pp-v15';
 // Caminhos relativos (sem barra inicial) — funciona tanto servido na raiz
 // (Mac local, porta 8003) quanto sob um subcaminho (GitHub Pages).
 const ASSETS = ['assets/logo.png', 'assets/icon-192.png', 'manifest.json'];

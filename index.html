@@ -690,12 +690,7 @@ canvas { display: block; }
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <span style="font-size:12px;color:var(--text2);font-weight:600">Mês:</span>
           <div id="cp-meses" style="display:flex;gap:6px;flex-wrap:wrap"></div>
-          <div style="margin-left:auto;display:flex;gap:6px">
-            <button class="btn btn-ghost btn-sm" onclick="filtrarCPStatus('todos')">Todos</button>
-            <button class="btn btn-sm" style="background:rgba(16,185,129,0.15);color:var(--success)" onclick="filtrarCPStatus('pago')">Pago</button>
-            <button class="btn btn-sm" style="background:rgba(245,158,11,0.15);color:var(--warning)" onclick="filtrarCPStatus('pendente')">Pendente</button>
-            <button class="btn btn-sm" style="background:rgba(239,68,68,0.15);color:var(--danger)" onclick="filtrarCPStatus('atrasado')">Atrasado</button>
-          </div>
+          <div id="cp-filtros" style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"></div>
         </div>
       </div>
       <div class="card" id="cp-lista"></div>
@@ -1296,6 +1291,25 @@ function diasAteVenc(c) {
   const [a, m, d] = c.dataVencimento.split('-').map(Number);
   const [ha, hm, hd] = hoje().split('-').map(Number);
   return Math.round((Date.UTC(a, m - 1, d) - Date.UTC(ha, hm - 1, hd)) / 86400000);
+}
+
+// Filtro de Contas a Pagar: 'pago' | 'pendente' | 'vencida'. "A vencer" é a parte das
+// pendentes que vence de hoje até CP_DIAS_A_VENCER dias. "Programado" conta como pendente.
+const CP_DIAS_A_VENCER = 7;
+function situacaoCP(c) {
+  if (c.status === 'pago') return 'pago';
+  if (c.dataVencimento && diasAteVenc(c) < 0) return 'vencida';
+  return 'pendente';
+}
+function cpAVencer(c) {
+  if (situacaoCP(c) !== 'pendente' || !c.dataVencimento) return false;
+  const d = diasAteVenc(c);
+  return d >= 0 && d <= CP_DIAS_A_VENCER;
+}
+function cpPassaFiltro(c, f) {
+  if (f === 'avencer') return cpAVencer(c);
+  if (f === 'pago' || f === 'pendente' || f === 'vencida') return situacaoCP(c) === f;
+  return true;
 }
 
 // Pendente com vencimento já passado conta como atrasada
@@ -3493,9 +3507,18 @@ function excluirEspecie(id) {
 // CONTAS A PAGAR
 // ============================================================
 function mesesDisponiveisCP() {
+  const ano = mesAtual().slice(0, 4);
+  const dosDados = (DB.contasPagar || []).map(c => c.mes).filter(m => /^\d{4}-\d{2}$/.test(m || '')).sort();
+  let ini = `${ano}-01`, fim = `${ano}-12`;
+  if (dosDados.length && dosDados[0] < ini) ini = dosDados[0];
+  if (dosDados.length && dosDados[dosDados.length - 1] > fim) fim = dosDados[dosDados.length - 1];
   const meses = [];
-  for (let m = 1; m <= 12; m++) {
-    meses.push(`2026-${String(m).padStart(2,'0')}`);
+  let [a, m] = ini.split('-').map(Number);
+  while (meses.length < 600) {
+    const atual = `${a}-${String(m).padStart(2, '0')}`;
+    meses.push(atual);
+    if (atual >= fim) break;
+    if (++m > 12) { m = 1; a++; }
   }
   return meses;
 }
@@ -3528,14 +3551,23 @@ function renderizarContasPagar() {
     return `<button class="btn btn-sm ${m === cpMesFiltro ? 'btn-primary' : 'btn-ghost'}" onclick="cpSelecionarMes('${m}')">${label}</button>`;
   }).join('');
 
+  // Filtro por situação (mesma ideia do Gestão): mostra quantas contas há em cada uma
+  if (!CP_FILTROS.some(([f]) => f === cpStatusFiltro)) cpStatusFiltro = 'todos';
+  const doMes = cpDoMes(cpMesFiltro);
+  document.getElementById('cp-filtros').innerHTML = CP_FILTROS.map(([f, rotulo, titulo]) => {
+    const n = doMes.filter(c => cpPassaFiltro(c, f)).length;
+    const on = f === cpStatusFiltro;
+    return `<button class="btn btn-sm ${on ? 'btn-primary' : 'btn-ghost'}" aria-pressed="${on}" title="${titulo}" onclick="filtrarCPStatus('${f}')">${rotulo} (${n})</button>`;
+  }).join('');
+
   // Lista
-  let lista = cpDoMes(cpMesFiltro);
-  if (cpStatusFiltro !== 'todos') lista = lista.filter(c => statusCP(c) === cpStatusFiltro);
+  let lista = doMes.filter(c => cpPassaFiltro(c, cpStatusFiltro));
   lista.sort((a, b) => (a.dataVencimento || '').localeCompare(b.dataVencimento || ''));
 
   const el = document.getElementById('cp-lista');
   if (!lista.length) {
-    el.innerHTML = `<div class="empty-state"><div class="icon">📋</div><p>Nenhuma conta${cpStatusFiltro !== 'todos' ? ' com este status' : ''} para este mês.</p><button class="btn btn-primary" onclick="abrirNovoCP()">+ Adicionar</button></div>`;
+    const vazio = { todos: 'Nenhuma conta', pago: 'Nenhuma conta paga', pendente: 'Nenhuma conta pendente', avencer: `Nenhuma conta vencendo nos próximos ${CP_DIAS_A_VENCER} dias`, vencida: 'Nenhuma conta vencida' }[cpStatusFiltro];
+    el.innerHTML = `<div class="empty-state"><div class="icon">📋</div><p>${vazio} neste mês.</p>${cpStatusFiltro !== 'todos' ? `<button class="btn btn-ghost" onclick="filtrarCPStatus('todos')">Ver todas</button> ` : ''}<button class="btn btn-primary" onclick="abrirNovoCP()">+ Adicionar</button></div>`;
     return;
   }
 
@@ -3641,6 +3673,13 @@ function renderizarContasPagar() {
 }
 
 function cpSelecionarMes(mes) { cpMesFiltro = mes; renderizarContasPagar(); }
+const CP_FILTROS = [
+  ['todos', 'Todas', 'Todas as contas do mês'],
+  ['pago', '✅ Pagas', 'Contas já pagas'],
+  ['pendente', '⏳ Pendentes', 'Ainda não pagas e não vencidas (inclui as programadas)'],
+  ['avencer', '🔔 A vencer', `Pendentes que vencem de hoje até ${CP_DIAS_A_VENCER} dias`],
+  ['vencida', '🔴 Vencidas', 'Não pagas, com o vencimento já passado']
+];
 function filtrarCPStatus(s) { cpStatusFiltro = s; renderizarContasPagar(); }
 
 function abrirNovoCP() {
