@@ -688,6 +688,8 @@ canvas { display: block; }
       <div class="cards-grid grid-4 mb-16" id="cp-summary"></div>
       <div class="card mb-16" style="padding:14px 16px">
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span style="font-size:12px;color:var(--text2);font-weight:600">Ano:</span>
+          <select id="cp-ano" title="Escolha o ano" aria-label="Ano" onchange="cpSelecionarAno(this.value)" style="width:auto;padding:5px 28px 5px 10px;font-size:13px;font-weight:700;background:var(--card2) url(&quot;data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2710%27 height=%276%27%3E%3Cpath d=%27M0 0l5 6 5-6z%27 fill=%27%2394A3B8%27/%3E%3C/svg%3E&quot;) no-repeat right 10px center"></select>
           <span style="font-size:12px;color:var(--text2);font-weight:600">Mês:</span>
           <div id="cp-meses" style="display:flex;gap:6px;flex-wrap:wrap"></div>
           <div id="cp-filtros" style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap"></div>
@@ -712,6 +714,10 @@ canvas { display: block; }
 
     <!-- HISTÓRICO -->
     <div class="page" id="page-historico">
+      <div class="card mb-16" style="padding:12px 16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <span style="font-size:12px;color:var(--text2);font-weight:600">Ano:</span>
+        <select id="hist-ano" title="Escolha o ano" aria-label="Ano" onchange="histSelecionarAno(this.value)" style="width:auto;padding:5px 28px 5px 10px;font-size:13px;font-weight:700;background:var(--card2) url(&quot;data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2710%27 height=%276%27%3E%3Cpath d=%27M0 0l5 6 5-6z%27 fill=%27%2394A3B8%27/%3E%3C/svg%3E&quot;) no-repeat right 10px center"></select>
+      </div>
       <div class="card mb-16">
         <div class="section-title">Evolução do Patrimônio Total</div>
         <canvas id="chart-hist-total" width="800" height="220" style="width:100%;margin-top:12px"></canvas>
@@ -3235,8 +3241,14 @@ function excluirPat(id) {
 // ============================================================
 // HISTÓRICO
 // ============================================================
+let histAno = 'todos';
+function histSelecionarAno(a) { histAno = a || 'todos'; renderizarHistorico(); }
 function renderizarHistorico() {
-  const snaps = DB.snapshots;
+  const anos = anosDisponiveis((DB.snapshots || []).map(s => String(s.data || '').slice(0, 4)));
+  if (histAno !== 'todos' && !anos.includes(Number(histAno))) histAno = 'todos';
+  const selH = document.getElementById('hist-ano');
+  if (selH) selH.innerHTML = `<option value="todos"${histAno === 'todos' ? ' selected' : ''}>Todos os anos</option>` + anos.map(a => `<option value="${a}"${String(a) === String(histAno) ? ' selected' : ''}>${a}</option>`).join('');
+  const snaps = histAno === 'todos' ? DB.snapshots : DB.snapshots.filter(s => String(s.data || '').slice(0, 4) === String(histAno));
   const labels = snaps.map(s => s.data.slice(5) + '/' + s.data.slice(2, 4));
   const totais = snaps.map(s => s.total);
   const contas_ = snaps.map(s => s.contas);
@@ -3506,27 +3518,37 @@ function excluirEspecie(id) {
 // ============================================================
 // CONTAS A PAGAR
 // ============================================================
+// Virada de ano: cada ano tem seus 12 meses. Os anos que aparecem são os que têm
+// dados, o ano atual e, em dezembro, o próximo. Os dados de todos os anos continuam salvos.
+function anosDisponiveis(lista) {
+  const anos = new Set((lista || []).filter(a => /^\d{4}$/.test(a)).map(Number));
+  const hojeAno = Number(mesAtual().slice(0, 4));
+  anos.add(hojeAno);
+  if (mesAtual().slice(5) === '12') anos.add(hojeAno + 1);
+  return [...anos].sort((a, b) => a - b);
+}
+function anosCP() { return anosDisponiveis((DB.contasPagar || []).map(c => String(c.mes || '').slice(0, 4))); }
+let cpAno = 0;
 function mesesDisponiveisCP() {
-  const ano = mesAtual().slice(0, 4);
-  const dosDados = (DB.contasPagar || []).map(c => c.mes).filter(m => /^\d{4}-\d{2}$/.test(m || '')).sort();
-  let ini = `${ano}-01`, fim = `${ano}-12`;
-  if (dosDados.length && dosDados[0] < ini) ini = dosDados[0];
-  if (dosDados.length && dosDados[dosDados.length - 1] > fim) fim = dosDados[dosDados.length - 1];
-  const meses = [];
-  let [a, m] = ini.split('-').map(Number);
-  while (meses.length < 600) {
-    const atual = `${a}-${String(m).padStart(2, '0')}`;
-    meses.push(atual);
-    if (atual >= fim) break;
-    if (++m > 12) { m = 1; a++; }
-  }
-  return meses;
+  const ano = cpAno || Number(mesAtual().slice(0, 4));
+  return Array.from({ length: 12 }, (_, i) => `${ano}-${String(i + 1).padStart(2, '0')}`);
+}
+function cpSelecionarAno(a) {
+  a = Number(a);
+  if (!a) return;
+  cpAno = a;
+  cpMesFiltro = String(a) === mesAtual().slice(0, 4) ? mesAtual() : `${a}-01`;
+  renderizarContasPagar();
 }
 
 function renderizarContasPagar() {
   if (!DB.contasPagar) DB.contasPagar = [];
+  if (!cpAno) cpAno = Number(mesAtual().slice(0, 4));
   const meses = mesesDisponiveisCP();
-  if (!cpMesFiltro || !meses.includes(cpMesFiltro)) cpMesFiltro = mesAtual();
+  if (!cpMesFiltro || !meses.includes(cpMesFiltro)) cpMesFiltro = meses.includes(mesAtual()) ? mesAtual() : meses[0];
+  const anos = anosCP();
+  if (!anos.includes(cpAno)) anos.push(cpAno);
+  document.getElementById('cp-ano').innerHTML = anos.sort((a, b) => a - b).map(a => `<option value="${a}"${a === cpAno ? ' selected' : ''}>${a}</option>`).join('');
 
   // Summary
   const total = cpTotalMes(cpMesFiltro);
