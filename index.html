@@ -136,6 +136,25 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 .modal-header { padding: 20px 24px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
 .modal-header h3 { font-size: 16px; font-weight: 700; }
 .modal-body { padding: 20px 24px; overflow-y: auto; flex: 1; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
+/* Contas & Pix (21/12/2026) */
+.cpx-g { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 12px; align-items: start; }
+.cpx-c { padding: 0; overflow: hidden; }
+.cpx-c.cpx-p { border-color: rgba(34,197,94,0.55); }
+.cpx-c.cpx-off { opacity: 0.55; }
+.cpx-h { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 14px 16px 10px; }
+.cpx-b { font-size: 15px; font-weight: 800; color: var(--text); }
+.cpx-u { font-size: 11.5px; color: var(--text2); margin-top: 2px; }
+.cpx-l { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-top: 1px solid var(--border); }
+.cpx-r { width: 104px; flex-shrink: 0; font-size: 11px; color: var(--text2); }
+.cpx-v { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; user-select: text; }
+.cpx-l .btn { flex-shrink: 0; }
+.cpx-t { padding: 10px 16px 6px; font-size: 10.5px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; color: var(--accent); border-top: 1px solid var(--border); }
+.cpx-n { padding: 8px 16px; font-size: 12px; color: var(--text2); overflow-wrap: anywhere; }
+.cpx-a { display: flex; gap: 7px; flex-wrap: wrap; padding: 11px 16px; border-top: 1px solid var(--border); }
+.cpx-px { display: flex; gap: 7px; margin-bottom: 7px; align-items: center; }
+.cpx-px select { width: 118px !important; flex-shrink: 0; }
+.cpx-px input { flex: 1; min-width: 0; }
+@media (max-width: 768px) { .cpx-r { width: 80px; } .cpx-l { gap: 7px; padding: 8px 12px; } .cpx-h, .cpx-a, .cpx-t, .cpx-n { padding-left: 12px; padding-right: 12px; } }
 .modal-footer { padding: 14px 24px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; flex-shrink: 0; }
 .modal-close { background: none; border: none; color: var(--text2); font-size: 20px; cursor: pointer; padding: 4px; border-radius: 6px; line-height: 1; }
 .modal-close:hover { color: var(--text); background: var(--card2); }
@@ -549,6 +568,7 @@ canvas { display: block; }
     <div class="nav-item" onclick="ir('historico')"><span class="icon">📈</span> Histórico</div>
     <div class="nav-section">Ativos</div>
     <div class="nav-item" onclick="ir('contas')"><span class="icon">🏦</span> Contas</div>
+    <div class="nav-item" onclick="ir('contas_pix')"><span class="icon">🔑</span> Contas & Pix</div>
     <div class="nav-item" onclick="ir('investimentos')"><span class="icon">📂</span> Investimentos</div>
     <div class="nav-item" onclick="ir('patrimonio')"><span class="icon">🏠</span> Patrimônio Físico</div>
     <div class="nav-item" onclick="ir('especie')"><span class="icon">💵</span> Dinheiro em Espécie</div>
@@ -593,6 +613,7 @@ canvas { display: block; }
     <div class="mnav-item" onclick="ir('especie');fecharMaisMenu()"><span class="mi">💵</span><span>Espécie</span></div>
     <div class="mnav-item" onclick="ir('compras_fazer');fecharMaisMenu()"><span class="mi">🛒</span><span>Compras</span></div>
     <div class="mnav-item" onclick="ir('historico');fecharMaisMenu()"><span class="mi">📅</span><span>Histórico</span></div>
+    <div class="mnav-item" onclick="ir('contas_pix');fecharMaisMenu()"><span class="mi">🔑</span><span>Contas & Pix</span></div>
     <div class="mnav-item" onclick="ir('config');fecharMaisMenu()"><span class="mi">⚙️</span><span>Config</span></div>
     <div class="mnav-item" onclick="fecharMaisMenu();sairPP()"><span class="mi">🚪</span><span>Sair</span></div>
   </div>
@@ -739,6 +760,9 @@ canvas { display: block; }
     </div>
 
     <!-- CONFIGURAÇÕES -->
+    <!-- CONTAS & PIX -->
+    <div class="page" id="page-contas_pix"></div>
+
     <div class="page" id="page-config">
       <div class="cards-grid grid-2 mb-16" style="gap:16px">
         <div class="card">
@@ -1016,6 +1040,45 @@ canvas { display: block; }
   </div>
 </div>
 
+<!-- Modal: Contas & Pix -->
+<div class="overlay" id="modal-pix">
+  <div class="modal" style="max-width:560px">
+    <div class="modal-header">
+      <h3 id="modal-pix-titulo">Nova conta</h3>
+      <button class="modal-close" onclick="fecharModal('modal-pix')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row col2">
+        <div class="form-group"><label>Banco *</label><input id="px-banco" placeholder="ex: Nubank" autocomplete="off"></div>
+        <div class="form-group"><label>Para que usa</label><input id="px-uso" placeholder="ex: salário, reserva" autocomplete="off"></div>
+      </div>
+      <div class="form-row col2">
+        <div class="form-group"><label>Titular</label><input id="px-titular" placeholder="Nome no banco" autocomplete="off"></div>
+        <div class="form-group"><label>CPF ou CNPJ</label><input id="px-doc" placeholder="000.000.000-00" autocomplete="off"></div>
+      </div>
+      <div class="form-row col2">
+        <div class="form-group"><label>Agência</label><input id="px-agencia" placeholder="0000" autocomplete="off"></div>
+        <div class="form-group"><label>Número da conta</label><input id="px-conta" placeholder="00000-0" autocomplete="off"></div>
+      </div>
+      <div class="form-row col2">
+        <div class="form-group"><label>Tipo</label><select id="px-tipo"></select></div>
+        <div class="form-group"><label>Observação</label><input id="px-obs" placeholder="Não coloque senhas aqui" autocomplete="off"></div>
+      </div>
+      <div class="form-group"><label>Chaves Pix</label><div id="px-pix"></div>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="pixNovaLinha()">+ Chave Pix</button></div>
+      <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:6px">
+        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="px-principal" style="width:auto"> Conta principal</label>
+        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="px-ativa" style="width:auto"> Conta ativa</label>
+      </div>
+      <div id="px-erro" style="color:var(--danger);font-size:12.5px;margin-top:10px"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="fecharModal('modal-pix')">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarContaPix()">Salvar</button>
+    </div>
+  </div>
+</div>
+
 <!-- Modal: Atualizar Espécie -->
 <div class="overlay" id="modal-atualizar-esp">
   <div class="modal" style="max-width:380px">
@@ -1236,6 +1299,7 @@ const DB_PADRAO = {
   _versao: '1.2',
   _savedAt: null,
   contas: [],
+  contasPix: [],
   investimentos: [],
   patrimonioFisico: [],
   especieDinheiro: [],
@@ -1470,7 +1534,7 @@ function _sairAgora() {
 // servidor, ou do arquivo local no app de computador). Assim uma lista vazia
 // nunca vai por cima do que está guardado. Nunca colocar dados reais aqui: o
 // código é público.
-const LISTAS_DB = ['contas', 'investimentos', 'patrimonioFisico', 'especieDinheiro', 'contasPagar', 'comprasFazer', 'snapshots'];
+const LISTAS_DB = ['contas', 'investimentos', 'patrimonioFisico', 'especieDinheiro', 'contasPagar', 'comprasFazer', 'snapshots', 'contasPix'];
 let _dadosProntos = false;
 let _servidorConferido = false; // já comparou com o servidor desde que abriu
 let _ultimaCopia = null; // última versão boa (texto), para desfazer um salvamento bloqueado
@@ -2019,6 +2083,7 @@ function tirarSnapshotManual() {
 const PAGINAS = {
   dashboard: { titulo: 'Dashboard', acoes: '' },
   contas: { titulo: 'Contas Bancárias', acoes: '<button class="btn btn-primary" onclick="abrirNovaConta()">+ Nova Conta</button>' },
+  contas_pix: { titulo: 'Contas & Pix', acoes: '<button class="btn btn-primary" onclick="abrirContaPix()">+ Nova conta</button>' },
   investimentos: { titulo: 'Investimentos', acoes: '<button class="btn btn-primary" onclick="abrirNovoInvest()">+ Novo Investimento</button>' },
   patrimonio: { titulo: 'Patrimônio Físico', acoes: '<button class="btn btn-primary" onclick="abrirNovoPat()">+ Novo Bem</button>' },
   especie: { titulo: 'Dinheiro em Espécie', acoes: '<button class="btn btn-primary" onclick="abrirNovaEspecie()">+ Adicionar</button>' },
@@ -2059,6 +2124,7 @@ function fecharMaisMenu() {
 function renderizarPagina(p) {
   if (p === 'dashboard') renderizarDashboard();
   else if (p === 'contas') renderizarContas();
+  else if (p === 'contas_pix') renderizarContasPix();
   else if (p === 'investimentos') renderizarInvestimentos();
   else if (p === 'patrimonio') renderizarPatrimonio();
   else if (p === 'especie') renderizarEspecie();
@@ -3948,6 +4014,165 @@ function excluirCompra(id) {
 // ============================================================
 // MODALS
 // ============================================================
+// ── CONTAS & PIX (21/12/2026) ─────────────────────────────
+// Dados dos bancos e as chaves Pix de cada um. Não entra no total do patrimônio.
+// Senhas de banco e cartões não entram aqui.
+// Cada conta: {id, banco, uso, titular, doc, tipo, agencia, conta, obs, principal, ativa, pix:[{tipo, chave}]}
+const PX_TIPOS_CONTA = ['Conta corrente', 'Conta de pagamento', 'Poupança', 'Conta salário'];
+const PX_TIPOS_PIX = ['CPF', 'Celular', 'E-mail', 'Aleatória', 'CNPJ'];
+let pxBusca = '', pxEditId = null;
+function pxEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
+function contasPix() { return Array.isArray(DB.contasPix) ? DB.contasPix : []; }
+function pxAchar(id) { return contasPix().find(c => c.id === id); }
+function pxLimpo(s) { return String(s || '').trim().toLowerCase(); }
+// O mesmo CPF, CNPJ ou celular escrito com e sem pontuação é a mesma chave
+function pxNorm(p) {
+  const c = pxLimpo(p.chave);
+  if (p.tipo === 'CPF' || p.tipo === 'CNPJ') return c.replace(/[^0-9a-z]/g, '');
+  if (p.tipo === 'Celular') { const n = c.replace(/\D/g, ''); return n.length > 11 && n.startsWith('55') ? n.slice(2) : n; }
+  return c;
+}
+function pxErro(p) {
+  const n = pxNorm(p);
+  if (p.tipo === 'CPF' && !/^\d{11}$/.test(n)) return 'O CPF precisa ter 11 números.';
+  if (p.tipo === 'CNPJ' && !/^[0-9a-z]{12}\d{2}$/.test(n)) return 'O CNPJ precisa ter 14 caracteres.';
+  if (p.tipo === 'E-mail' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(n)) return 'O e-mail parece incompleto.';
+  if (p.tipo === 'Celular' && n.length !== 11) return 'O celular precisa do DDD e 9 números.';
+  if (p.tipo === 'Aleatória' && !/^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/.test(n)) return 'A chave aleatória precisa ter 32 letras e números.';
+  return '';
+}
+function pxTexto(c) {
+  const l = [];
+  if (c.titular) l.push(c.titular);
+  if (c.doc) l.push('CPF/CNPJ: ' + c.doc);
+  l.push('Banco: ' + c.banco);
+  if (c.agencia) l.push('Agência: ' + c.agencia);
+  if (c.conta) l.push((c.tipo || 'Conta') + ': ' + c.conta);
+  (c.pix || []).forEach(p => l.push('Pix (' + p.tipo + '): ' + p.chave));
+  return l.join('\n');
+}
+async function pxCopiarTexto(txt, btn) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) {}
+  if (!ok) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = txt; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select(); ok = document.execCommand('copy'); ta.remove();
+    } catch (e) {}
+  }
+  if (ok) {
+    toast('Copiado', 'success');
+    if (btn) { const o = btn.textContent; btn.textContent = '✓ Copiado'; setTimeout(() => { btn.textContent = o; }, 1500); }
+  } else toast('Não foi possível copiar. Selecione o texto e copie.', 'error');
+}
+function pxCopiar(id, campo, btn) {
+  const c = pxAchar(id); if (!c) return;
+  pxCopiarTexto(campo === 'tudo' ? pxTexto(c) : typeof campo === 'number' ? ((c.pix || [])[campo] || {}).chave || '' : c[campo] || '', btn);
+}
+function pxBuscar(v) { pxBusca = v; document.getElementById('px-lista').innerHTML = pxLista(); }
+function pxLista() {
+  const pal = pxLimpo(pxBusca).split(/\s+/).filter(Boolean);
+  const l = contasPix().filter(c => {
+    const t = pxLimpo([c.banco, c.titular, c.doc, c.agencia, c.conta, c.uso, c.obs].concat((c.pix || []).map(p => p.tipo + ' ' + p.chave)).join(' '));
+    return pal.every(w => t.includes(w));
+  }).sort((a, b) => (b.principal ? 1 : 0) - (a.principal ? 1 : 0) || (a.ativa === false ? 1 : 0) - (b.ativa === false ? 1 : 0) || String(a.banco).localeCompare(String(b.banco)));
+  if (!l.length) return '<div class="card"><div class="empty-state"><p>Nenhuma conta encontrada nessa busca.</p></div></div>';
+  const linha = (c, rot, val, campo) => `<div class="cpx-l"><span class="cpx-r">${rot}</span><span class="cpx-v">${pxEsc(val)}</span><button class="btn btn-ghost btn-sm" onclick="pxCopiar('${pxEsc(c.id)}',${campo},this)">📋 Copiar</button></div>`;
+  return '<div class="cpx-g">' + l.map(c => {
+    const id = pxEsc(c.id);
+    let h = `<div class="card cpx-c${c.principal ? ' cpx-p' : ''}${c.ativa === false ? ' cpx-off' : ''}"><div class="cpx-h"><div style="flex:1;min-width:130px"><div class="cpx-b">🏦 ${pxEsc(c.banco)}</div>${c.uso ? `<div class="cpx-u">${pxEsc(c.uso)}</div>` : ''}</div>` +
+      (c.principal ? '<span class="badge badge-success">⭐ Principal</span>' : '') + (c.ativa === false ? '<span class="badge badge-gray">Encerrada</span>' : '') + '</div>';
+    if (c.titular) h += linha(c, 'Titular', c.titular, "'titular'");
+    if (c.doc) h += linha(c, 'CPF/CNPJ', c.doc, "'doc'");
+    if (c.agencia) h += linha(c, 'Agência', c.agencia, "'agencia'");
+    if (c.conta) h += linha(c, pxEsc(c.tipo || 'Conta'), c.conta, "'conta'");
+    h += `<div class="cpx-t">Chaves Pix (${(c.pix || []).length})</div>`;
+    if ((c.pix || []).length) (c.pix || []).forEach((p, i) => { h += linha(c, '❖ ' + pxEsc(p.tipo), p.chave, i); });
+    else h += '<div class="cpx-n">Nenhuma chave cadastrada nesta conta</div>';
+    if (c.obs) h += `<div class="cpx-n">📝 ${pxEsc(c.obs)}</div>`;
+    return h + `<div class="cpx-a"><button class="btn btn-primary btn-sm" onclick="pxCopiar('${id}','tudo',this)">📋 Copiar tudo</button><button class="btn btn-ghost btn-sm" onclick="abrirContaPix('${id}')">✎ Editar</button><button class="btn btn-danger btn-sm" onclick="excluirContaPix('${id}')">✕ Excluir</button></div></div>`;
+  }).join('') + '</div>';
+}
+function renderizarContasPix() {
+  const el = document.getElementById('page-contas_pix'); if (!el) return;
+  const l = contasPix(), at = l.filter(c => c.ativa !== false), pr = at.find(c => c.principal);
+  if (!l.length) {
+    el.innerHTML = '<div class="card"><div class="empty-state"><div class="icon">🔑</div><p>Nenhuma conta cadastrada ainda.<br>Cadastre seus bancos e chaves Pix para copiar com um toque.</p><button class="btn btn-primary" onclick="abrirContaPix()">+ Nova conta</button></div></div>';
+    return;
+  }
+  el.innerHTML = `<div class="cards-grid grid-3 mb-16">
+      <div class="card"><div class="card-label">Contas ativas</div><div class="card-value">${at.length}</div><div class="card-sub">${l.length - at.length} encerrada(s)</div></div>
+      <div class="card"><div class="card-label">Chaves Pix</div><div class="card-value">${at.reduce((n, c) => n + (c.pix || []).length, 0)}</div><div class="card-sub">nas contas ativas</div></div>
+      <div class="card"><div class="card-label">Conta principal</div><div class="card-value" style="font-size:18px">${pr ? pxEsc(pr.banco) : '—'}</div><div class="card-sub">${pr ? pxEsc(pr.uso || 'marcada com estrela') : 'marque uma ao editar'}</div></div>
+    </div>
+    <div class="card mb-16" style="padding:12px 16px"><input type="search" id="px-busca" value="${pxEsc(pxBusca)}" oninput="pxBuscar(this.value)" placeholder="🔍 Buscar banco, chave ou uso" autocomplete="off"></div>
+    <div id="px-lista">${pxLista()}</div>
+    <div style="font-size:11px;color:var(--text3);padding:10px 2px">🔒 Senhas de banco e cartões não entram aqui. Esta aba não muda o total do patrimônio.</div>`;
+}
+function pixNovaLinha(p) {
+  p = p || { tipo: 'CPF', chave: '' };
+  const d = document.createElement('div');
+  d.className = 'cpx-px';
+  d.innerHTML = `<select>${PX_TIPOS_PIX.map(x => `<option${x === p.tipo ? ' selected' : ''}>${x}</option>`).join('')}</select><input value="${pxEsc(p.chave)}" placeholder="Chave Pix" autocomplete="off"><button type="button" class="btn btn-ghost btn-sm" title="Tirar esta chave" onclick="this.parentNode.remove()">✕</button>`;
+  document.getElementById('px-pix').appendChild(d);
+}
+function abrirContaPix(id) {
+  const c = id ? pxAchar(id) : null; if (id && !c) return;
+  pxEditId = c ? id : null;
+  const ult = contasPix()[0] || {};
+  const v = c || { titular: ult.titular || '', doc: ult.doc || '', tipo: PX_TIPOS_CONTA[0], ativa: true, principal: !contasPix().length, pix: [] };
+  document.getElementById('modal-pix-titulo').textContent = c ? 'Editar conta — ' + c.banco : 'Nova conta';
+  ['banco', 'uso', 'titular', 'doc', 'agencia', 'conta', 'obs'].forEach(k => { document.getElementById('px-' + k).value = v[k] || ''; });
+  document.getElementById('px-tipo').innerHTML = PX_TIPOS_CONTA.concat(v.tipo && !PX_TIPOS_CONTA.includes(v.tipo) ? [v.tipo] : []).map(x => `<option${x === v.tipo ? ' selected' : ''}>${pxEsc(x)}</option>`).join('');
+  document.getElementById('px-principal').checked = !!v.principal;
+  document.getElementById('px-ativa').checked = v.ativa !== false;
+  document.getElementById('px-pix').innerHTML = '';
+  ((v.pix && v.pix.length) ? v.pix : [null]).forEach(pixNovaLinha);
+  document.getElementById('px-erro').textContent = '';
+  abrirModal('modal-pix');
+  setTimeout(() => { const b = document.getElementById('px-banco'); if (b && !c) b.focus(); }, 50);
+}
+function salvarContaPix() {
+  const g = k => document.getElementById('px-' + k).value.trim();
+  const erro = m => { document.getElementById('px-erro').textContent = m; };
+  erro('');
+  const id = pxEditId;
+  const d = { banco: g('banco'), uso: g('uso'), titular: g('titular'), doc: g('doc'), agencia: g('agencia'), conta: g('conta'), tipo: g('tipo'), obs: g('obs'),
+    principal: document.getElementById('px-principal').checked, ativa: document.getElementById('px-ativa').checked };
+  if (!d.banco) return erro('Informe o banco.');
+  if (d.principal && !d.ativa) return erro('Uma conta encerrada não pode ser a principal.');
+  d.pix = [...document.querySelectorAll('#px-pix .cpx-px')].map(e => ({ tipo: e.querySelector('select').value, chave: e.querySelector('input').value.trim() })).filter(p => p.chave);
+  for (let i = 0; i < d.pix.length; i++) {
+    const p = d.pix[i], m = pxErro(p);
+    if (m) return erro('Chave "' + p.chave + '": ' + m);
+    const igual = q => q.tipo === p.tipo && pxNorm(q) === pxNorm(p);
+    if (d.pix.slice(0, i).some(igual)) return erro('A chave "' + p.chave + '" está repetida nesta conta.');
+    // O Pix só aceita cada chave em um banco por vez
+    const o = d.ativa && contasPix().find(x => x.id !== id && x.ativa !== false && (x.pix || []).some(igual));
+    if (o) return erro('A chave "' + p.chave + '" já está em ' + o.banco + '. Uma chave Pix só funciona em um banco por vez.');
+  }
+  if (!Array.isArray(DB.contasPix)) DB.contasPix = [];
+  // A lista pode ter sido trocada pela sincronização com o formulário aberto: procura de novo
+  const alvo = id ? pxAchar(id) : null;
+  if (id && !alvo) return erro('Esta conta foi excluída em outro aparelho. Feche e cadastre de novo.');
+  if (d.principal) DB.contasPix.forEach(x => { if (x.id !== id && x.principal) x.principal = false; });
+  if (alvo) Object.assign(alvo, d); else DB.contasPix.push(Object.assign({ id: uid() }, d));
+  salvar();
+  fecharModal('modal-pix');
+  renderizarContasPix();
+  toast(alvo ? 'Conta atualizada' : 'Conta cadastrada', 'success');
+}
+function excluirContaPix(id) {
+  const c = pxAchar(id); if (!c) return;
+  confirmarAcao('Excluir a conta "' + c.banco + '" e as chaves Pix dela? Se ela só foi encerrada, edite e desmarque "Conta ativa".', () => {
+    DB.contasPix = contasPix().filter(x => x.id !== id);
+    salvar();
+    renderizarContasPix();
+    toast('Conta excluída', 'success');
+  }, 'Excluir');
+}
+
 function abrirModal(id) { document.getElementById(id).classList.add('open'); }
 function fecharModal(id) { document.getElementById(id).classList.remove('open'); }
 
